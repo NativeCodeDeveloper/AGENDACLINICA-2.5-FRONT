@@ -393,8 +393,11 @@ function CalendarioContent() {
         nombrePaciente: "",
         apellidoPaciente: "",
         rut: "",
+        tipoDocumento: "rut",
+        paisDocumento: "",
         telefono: "",
         email: "",
+        comentario: "",
         motivoBloqueo: "",
         prestacion: "",     // Tipo de consulta (Ej: "Consulta inicial", "Control")
         modalidad: "presencial", // 'presencial' | 'online'
@@ -571,6 +574,22 @@ function CalendarioContent() {
 
     function normalizarRut(valor = "") {
         return String(valor).replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    }
+
+    function normalizarIdentificador(valor = "", tipoDocumento = "rut") {
+        if (tipoDocumento === "otro") {
+            return String(valor).trim();
+        }
+        return normalizarRut(valor);
+    }
+
+    function inferirTipoDocumento(reserva = {}) {
+        const valor = String(reserva.rut ?? "").trim();
+        if (!valor) return "rut";
+        if (/^RUT\s*DESCONOCIDO$/i.test(valor)) return "rut";
+
+        const limpio = normalizarRut(valor);
+        return (limpio.length === 8 || limpio.length === 9) ? "rut" : "otro";
     }
 
     function formatearRutBusqueda(rutValor) {
@@ -841,8 +860,11 @@ function CalendarioContent() {
             nombrePaciente: "",
             apellidoPaciente: "",
             rut: "",
+            tipoDocumento: "rut",
+            paisDocumento: "",
             telefono: "",
             email: "",
+            comentario: "",
             motivoBloqueo: "",
             prestacion: "",
             modalidad: "presencial",
@@ -876,8 +898,11 @@ function CalendarioContent() {
             nombrePaciente,
             apellidoPaciente,
             rut,
+            tipoDocumento: "rut",
+            paisDocumento: "",
             telefono,
             email,
+            comentario: "",
             motivoBloqueo: "",
             prestacion: "",          // Tipo de consulta (se llena en el drawer)
             modalidad: "presencial", // Modalidad por defecto
@@ -939,8 +964,11 @@ function CalendarioContent() {
             nombrePaciente: reserva.nombrePaciente ?? "",
             apellidoPaciente: reserva.apellidoPaciente ?? "",
             rut: reserva.rut ?? "",
+            tipoDocumento: inferirTipoDocumento(reserva),
+            paisDocumento: "",
             telefono: reserva.telefono ?? "",
             email: reserva.email ?? "",
+            comentario: reserva.comentario ?? "",
             motivoBloqueo: "",
             // Si la reserva ya tiene prestación/modalidad guardada en BD, se recupera aquí
             prestacion: reserva.nombre_prestacion ?? reserva.prestacion ?? "",
@@ -1257,10 +1285,11 @@ function CalendarioContent() {
     }, [draggingPopup]);
 
 
+
     // prestacion y modalidad vienen del popupForm — se envían al backend cuando esté migrado
-    async function insertarNuevaReserva(nombrePaciente, apellidoPaciente, rut, telefono, email, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, id_profesional, prestacion = "", modalidad = "presencial", monto_reserva = "", motivo_reserva = "") {
+    async function insertarNuevaReserva(nombrePaciente, apellidoPaciente, rut, telefono, email, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, id_profesional, prestacion = "", modalidad = "presencial", monto_reserva = "", motivo_reserva = "", comentario = "", tipoDocumento = popupForm.tipoDocumento) {
         try {
-            const rutLimpio = normalizarRut(rut);
+            const rutLimpio = normalizarIdentificador(rut, tipoDocumento);
             if (
                 !nombrePaciente ||
                 !apellidoPaciente ||
@@ -1316,7 +1345,22 @@ function CalendarioContent() {
                     mode: "cors",
                     // NOTA: nombre_prestacion y modalidad se envían pero el backend
                     // debe tener la migración de BD aplicada para persistirlos.
-                    body: JSON.stringify({ nombrePaciente, apellidoPaciente, nombreProfesional, rut: rutLimpio, telefono, email: correoNormalizado, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, monto_reserva: monto_reserva || "", motivo_reserva: motivo_reserva || "", estadoReserva: "reservada", id_profesional, nombre_prestacion: prestacion || null, modalidad: modalidad || "presencial", origen: "dashboard" })
+                    body: JSON.stringify({
+                        nombrePaciente,
+                        apellidoPaciente,
+                        nombreProfesional,
+                        rut: rutLimpio,
+                        telefono, email:
+                        correoNormalizado,
+                        fechaInicio,
+                        horaInicio,
+                        fechaFinalizacion,
+                        horaFinalizacion,
+                        monto_reserva: monto_reserva || "",
+                        motivo_reserva: motivo_reserva || "",
+                        comentario: comentario || "",
+                        estadoReserva: "reservada",
+                        id_profesional, nombre_prestacion: prestacion || null, modalidad: modalidad || "presencial", origen: "dashboard" })
                 });
                 const respuestaBackend = await res.json();
                 if (!res.ok && respuestaBackend.message === "conflicto") {
@@ -1354,13 +1398,13 @@ function CalendarioContent() {
     // POST crudo para una fecha específica del agendamiento múltiple (paciente en varios días).
     // No valida horario/campos ni muestra toasts: eso ya se hizo una sola vez antes de iterar,
     // porque el horario y los datos del paciente son iguales en todas las fechas seleccionadas.
-    async function crearReservaEnFecha({ nombrePaciente, apellidoPaciente, rutLimpio, telefono, correoNormalizado, fecha, horaInicio, horaFinalizacion, id_profesional, nombreProfesional, prestacion, modalidad, monto_reserva, motivo_reserva }) {
+    async function crearReservaEnFecha({ nombrePaciente, apellidoPaciente, rutLimpio, telefono, correoNormalizado, fecha, horaInicio, horaFinalizacion, id_profesional, nombreProfesional, prestacion, modalidad, monto_reserva, motivo_reserva, comentario }) {
         try {
             const res = await fetch(`${API}/reservaPacientes/insertarReservasMultiples`, {
                 method: "POST",
                 headers: { Accept: "application/json", "Content-Type": "application/json" },
                 mode: "cors",
-                body: JSON.stringify({ nombrePaciente, apellidoPaciente, nombreProfesional, rut: rutLimpio, telefono, email: correoNormalizado, fechaInicio: fecha, horaInicio, fechaFinalizacion: fecha, horaFinalizacion, monto_reserva: monto_reserva || "", motivo_reserva: motivo_reserva || "", estadoReserva: "reservada", id_profesional, nombre_prestacion: prestacion || null, modalidad: modalidad || "presencial", origen: "dashboard" })
+                body: JSON.stringify({ nombrePaciente, apellidoPaciente, nombreProfesional, rut: rutLimpio, telefono, email: correoNormalizado, fechaInicio: fecha, horaInicio, fechaFinalizacion: fecha, horaFinalizacion, monto_reserva: monto_reserva || "", motivo_reserva: motivo_reserva || "", comentario: comentario || "", estadoReserva: "reservada", id_profesional, nombre_prestacion: prestacion || null, modalidad: modalidad || "presencial", origen: "dashboard" })
             });
             const respuestaBackend = await res.json().catch(() => ({}));
             if (respuestaBackend.message === true) return { ok: true };
@@ -1383,7 +1427,7 @@ function CalendarioContent() {
         const {
             nombrePaciente, apellidoPaciente, rutLimpio, telefono, correoNormalizado,
             horaInicioStr, horaFinalizacionStr, id_profesional: idProfesionalEnvio, nombreProfesional,
-            prestacion, modalidad, monto_reserva, motivo_reserva, fechaPrimaria,
+            prestacion, modalidad, monto_reserva, motivo_reserva, comentario, fechaPrimaria,
         } = datosBase;
 
         let exitosos = 0;
@@ -1422,7 +1466,7 @@ function CalendarioContent() {
                 nombrePaciente, apellidoPaciente, rutLimpio, telefono, correoNormalizado,
                 fecha, horaInicio: horaInicioStr, horaFinalizacion: horaFinalizacionStr,
                 id_profesional: idProfesionalEnvio, nombreProfesional,
-                prestacion, modalidad, monto_reserva, motivo_reserva,
+                prestacion, modalidad, monto_reserva, motivo_reserva, comentario,
             });
 
             if (resultado.ok) exitosos++;
@@ -1893,9 +1937,9 @@ function CalendarioContent() {
         </div>
     );
 
-    async function actualizarInformacionReserva(nombrePaciente, apellidoPaciente, rut, telefono, email, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, estadoReserva, id_profesional, id_reserva, nombreProfesional = "", monto_reserva = "", motivo_reserva = "") {
+    async function actualizarInformacionReserva(nombrePaciente, apellidoPaciente, rut, telefono, email, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, estadoReserva, id_profesional, id_reserva, nombreProfesional = "", monto_reserva = "", motivo_reserva = "", comentario = "", tipoDocumento = popupForm.tipoDocumento) {
         try {
-            const rutLimpio = normalizarRut(rut);
+            const rutLimpio = normalizarIdentificador(rut, tipoDocumento);
             if (!nombrePaciente || !apellidoPaciente || !rutLimpio || !telefono || !fechaInicio || !horaInicio || !fechaFinalizacion || !horaFinalizacion || !estadoReserva || !id_profesional || !id_reserva) {
                 toast.error("Debe llenar todos los campos para poder actualizar la reserva");
                 return false;
@@ -1910,7 +1954,7 @@ function CalendarioContent() {
                 method: "POST",
                 headers: { Accept: "application/json", "Content-Type": "application/json" },
                 mode: "cors",
-                body: JSON.stringify({ nombrePaciente, apellidoPaciente, nombreProfesional: nombreProfesionalEnvio, rut: rutLimpio, telefono, email: correoNormalizado, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, monto_reserva: monto_reserva || "", motivo_reserva: motivo_reserva || "", estadoReserva, id_profesional, id_reserva })
+                body: JSON.stringify({ nombrePaciente, apellidoPaciente, nombreProfesional: nombreProfesionalEnvio, rut: rutLimpio, telefono, email: correoNormalizado, fechaInicio, horaInicio, fechaFinalizacion, horaFinalizacion, monto_reserva: monto_reserva || "", motivo_reserva: motivo_reserva || "", comentario: comentario || "", estadoReserva, id_profesional, id_reserva })
             });
             const respuestaBackend = await res.json();
             if (!res.ok && respuestaBackend.message === "conflicto") {
@@ -1984,7 +2028,7 @@ function CalendarioContent() {
         setMontoReserva(""); setMotivoReserva("");
     }
 
-    async function cambiarEstadoRapido(estadoNuevo) {
+    async function cambiarEstadoRapido(estadoNuevo, formulario = {}) {
         const nombreCompleto = `${nombrePaciente ?? ""} ${apellidoPaciente ?? ""}`.trim();
         if (!id_reserva || !nombreCompleto) {
             return toast.error("Debe seleccionar un paciente para cambiar su estado");
@@ -2005,7 +2049,9 @@ function CalendarioContent() {
             id_reserva,
             obtenerNombreProfesionalParaEnvio(id_profesional),
             monto_reserva,
-            motivo_reserva
+            motivo_reserva,
+            "",
+            formulario?.tipoDocumento ?? popupForm.tipoDocumento
         );
 
         if (actualizado) {
@@ -2029,23 +2075,27 @@ function CalendarioContent() {
         document.body.style.touchAction = "none";
     }
 
-    async function confirmarAgendamientoDesdePopup() {
+    // El drawer guarda su propio formulario (useState clásicos por campo) y lo
+    // envía completo acá al pulsar "Agendar".
+    async function confirmarAgendamientoDesdePopup(formulario = popupForm) {
         if (!selectionDraft) return;
         const created = await insertarNuevaReserva(
-            popupForm.nombrePaciente,
-            popupForm.apellidoPaciente,
-            popupForm.rut,
-            popupForm.telefono,
-            popupForm.email,
+            formulario.nombrePaciente,
+            formulario.apellidoPaciente,
+            formulario.rut,
+            formulario.telefono,
+            formulario.email,
             formatearFechaLocal(selectionDraft.start),
             selectionDraft.start.toTimeString().slice(0, 8),
             formatearFechaLocal(selectionDraft.end),
             selectionDraft.end.toTimeString().slice(0, 8),
             id_profesional,
-            popupForm.prestacion ?? "",
-            popupForm.modalidad ?? "presencial",
-            popupForm.monto_reserva ?? "",
-            popupForm.motivo_reserva ?? ""
+            formulario.prestacion ?? "",
+            formulario.modalidad ?? "presencial",
+            formulario.monto_reserva ?? "",
+            formulario.motivo_reserva ?? "",
+            formulario.comentario ?? "",
+            formulario.tipoDocumento
         );
         if (created) {
             // Defensa adicional: aunque el botón "Agendar" ya queda deshabilitado en el
@@ -2053,45 +2103,46 @@ function CalendarioContent() {
             // múltiple si esa confirmación no llegó marcada — nunca debe crear varias
             // reservas reales sin que el usuario haya revisado la lista de fechas.
             if (
-                Array.isArray(popupForm.fechasRepeticion) &&
-                popupForm.fechasRepeticion.length > 0 &&
-                popupForm.confirmacionFechasRepeticion
+                Array.isArray(formulario.fechasRepeticion) &&
+                formulario.fechasRepeticion.length > 0 &&
+                formulario.confirmacionFechasRepeticion
             ) {
-                await insertarReservasEnFechasAdicionales(popupForm.fechasRepeticion, {
-                    nombrePaciente: popupForm.nombrePaciente,
-                    apellidoPaciente: popupForm.apellidoPaciente,
-                    rutLimpio: normalizarRut(popupForm.rut),
-                    telefono: popupForm.telefono,
-                    correoNormalizado: normalizarCorreoOpcional(popupForm.email),
+                await insertarReservasEnFechasAdicionales(formulario.fechasRepeticion, {
+                    nombrePaciente: formulario.nombrePaciente,
+                    apellidoPaciente: formulario.apellidoPaciente,
+                    rutLimpio: normalizarIdentificador(formulario.rut, formulario.tipoDocumento),
+                    telefono: formulario.telefono,
+                    correoNormalizado: normalizarCorreoOpcional(formulario.email),
                     horaInicioStr: selectionDraft.start.toTimeString().slice(0, 8),
                     horaFinalizacionStr: selectionDraft.end.toTimeString().slice(0, 8),
                     id_profesional,
                     nombreProfesional: obtenerNombreProfesionalParaEnvio(id_profesional),
-                    prestacion: popupForm.prestacion ?? "",
-                    modalidad: popupForm.modalidad ?? "presencial",
-                    monto_reserva: popupForm.monto_reserva ?? "",
-                    motivo_reserva: popupForm.motivo_reserva ?? "",
+                    prestacion: formulario.prestacion ?? "",
+                    modalidad: formulario.modalidad ?? "presencial",
+                    monto_reserva: formulario.monto_reserva ?? "",
+                    motivo_reserva: formulario.motivo_reserva ?? "",
+                    comentario: formulario.comentario ?? "",
                     fechaPrimaria: formatearFechaLocal(selectionDraft.start),
                 });
             }
-            setNombrePaciente(popupForm.nombrePaciente);
-            setApellidoPaciente(popupForm.apellidoPaciente);
-            setRut(popupForm.rut);
-            setTelefono(popupForm.telefono);
-            setEmail(popupForm.email);
+            setNombrePaciente(formulario.nombrePaciente);
+            setApellidoPaciente(formulario.apellidoPaciente);
+            setRut(formulario.rut);
+            setTelefono(formulario.telefono);
+            setEmail(formulario.email);
             limpiarSeleccionTemporal();
         }
     }
 
-    async function confirmarActualizacionDesdePopup() {
+    async function confirmarActualizacionDesdePopup(formulario = popupForm) {
         if (!selectionDraft?.id_reserva) return;
 
         const actualizado = await actualizarInformacionReserva(
-            popupForm.nombrePaciente,
-            popupForm.apellidoPaciente,
-            popupForm.rut,
-            popupForm.telefono,
-            popupForm.email,
+            formulario.nombrePaciente,
+            formulario.apellidoPaciente,
+            formulario.rut,
+            formulario.telefono,
+            formulario.email,
             formatearFechaLocal(selectionDraft.start),
             selectionDraft.start.toTimeString().slice(0, 8),
             formatearFechaLocal(selectionDraft.end),
@@ -2100,16 +2151,18 @@ function CalendarioContent() {
             id_profesional,
             selectionDraft.id_reserva,
             obtenerNombreProfesionalParaEnvio(id_profesional),
-            popupForm.monto_reserva ?? "",
-            popupForm.motivo_reserva ?? ""
+            formulario.monto_reserva ?? "",
+            formulario.motivo_reserva ?? "",
+            formulario.comentario ?? "",
+            formulario.tipoDocumento
         );
 
         if (actualizado) {
-            setNombrePaciente(popupForm.nombrePaciente);
-            setApellidoPaciente(popupForm.apellidoPaciente);
-            setRut(popupForm.rut);
-            setTelefono(popupForm.telefono);
-            setEmail(popupForm.email);
+            setNombrePaciente(formulario.nombrePaciente);
+            setApellidoPaciente(formulario.apellidoPaciente);
+            setRut(formulario.rut);
+            setTelefono(formulario.telefono);
+            setEmail(formulario.email);
             setEstadoReserva(selectionDraft.estadoReserva || estadoReserva || "reservada");
             setid_reserva(selectionDraft.id_reserva);
             limpiarSeleccionTemporal();
@@ -2935,7 +2988,10 @@ function CalendarioContent() {
                     </div>
                 )}
 
-                {/* ═══ DRAWER PREMIUM (reemplaza al popup flotante) ═══ */}
+                {/* ═══ DRAWER PREMIUM (reemplaza al popup flotante) ═══
+                    popupForm llega solo como valores INICIALES del formulario; el
+                    drawer guarda su propio estado (useState clásicos) y devuelve
+                    los datos en onConfirmar / onActualizar. */}
                 {selectionDraft && (
                     <AppointmentDrawer
                         reserva={selectionDraft?.id_reserva ? {
@@ -2971,7 +3027,6 @@ function CalendarioContent() {
                         id_profesional={id_profesional}
                         selectionDraft={selectionDraft}
                         popupForm={popupForm}
-                        onPopupFormChange={(field, value) => setPopupForm((prev) => ({ ...prev, [field]: value }))}
                         actualizarHora={actualizarHoraSeleccionDraft}
                         actualizarFecha={actualizarFechaSeleccionDraft}
                         formatHora={formatHoraCorta}

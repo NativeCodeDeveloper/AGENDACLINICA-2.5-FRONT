@@ -6,6 +6,7 @@ import ToasterClient from "@/Componentes/ToasterClient";
 import toast from "react-hot-toast";
 import {useRouter} from "next/navigation";
 import {useUser} from "@clerk/nextjs";
+import {Pencil} from "lucide-react";
 import {Calendar28} from "@/Componentes/shadcnCalendarSelector";
 import {canAccessFichasClinicas, getDashboardRoleFromUser} from "@/lib/dashboard-access";
 import {getStateTokens} from "@/lib/designTokens";
@@ -75,6 +76,9 @@ export default function AgendaCitas() {
     const [eliminandoReservaId, setEliminandoReservaId] = useState(null);
     const [mostrarFiltros, setMostrarFiltros] = useState(false);
     const [menuEstadoAbiertoId, setMenuEstadoAbiertoId] = useState(null);
+    const [comentarioPopupAbierto, setComentarioPopupAbierto] = useState(false);
+    const [comentarioReserva, setComentarioReserva] = useState("Comentario de ejemplo");
+    const [comentarioReservaBorrador, setComentarioReservaBorrador] = useState("Comentario de ejemplo");
     const [monto_reserva, setMontoReserva] = useState("");
     const [motivo_reserva, setMotivoReserva] = useState("");
 
@@ -520,6 +524,9 @@ export default function AgendaCitas() {
                 return toast.error("Debe ingresar datos para filtrar.");
             } else {
                 const respuestaBackend = await res.json();
+                if (!Array.isArray(respuestaBackend)) {
+                    return toast.error("La respuesta de búsqueda de reservas no tiene un formato válido.");
+                }
                 // Filtrar solo estadoPeticion === 1
                 const filtradas = aplicarFiltrosCombinados(respuestaBackend);
                 if (filtradas.length > 0) {
@@ -532,6 +539,40 @@ export default function AgendaCitas() {
         } catch (error) {
             console.log(error);
             return toast.error("No fue posible realizar la búsqueda. Intenta nuevamente o contacta a soporte.");
+        }
+    }
+    
+    
+    async function editarComentarioReservacion(comentario, id_reserva){
+        try {
+            if (comentario === '' || comentario === null || comentario === undefined) {
+                return toast.error("El comentario no puede estar vacío.");
+            }
+            if (id_reserva === null || id_reserva === undefined) {
+                return toast.error("No se pudo identificar la reserva a editar.");
+            }
+
+            const res = await fetch(`${API}/reservaPacientes/editarComentario`, {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({comentario, id_reserva}),
+                mode: "cors"
+            })
+
+            if (!res.ok) {
+                return toast.error("No se pudo enviar la información para editar el comentario.");
+            }
+
+            const respuestaBackend = await res.json();
+            if(respuestaBackend.message === true){
+                await listarTablaCitas();
+                return toast.success("Se ha editado el comentario con éxito");
+            }
+        }catch (e) {
+            return toast.error("No fue posible realizar la edicion. Intente mas tarde o contacte a soporte.");
         }
     }
 
@@ -551,6 +592,9 @@ export default function AgendaCitas() {
                 return toast.error("Debe ingresar datos para filtrar.");
             } else {
                 const respuestaBackend = await res.json();
+                if (!Array.isArray(respuestaBackend)) {
+                    return toast.error("La respuesta de búsqueda de reservas no tiene un formato válido.");
+                }
                 // Filtrar solo estadoPeticion === 1
                 const filtradas = aplicarFiltrosCombinados(respuestaBackend);
                 if (filtradas.length > 0) {
@@ -575,10 +619,11 @@ export default function AgendaCitas() {
             });
 
             const respuestaBackend = await res.json();
-            if (respuestaBackend) {
-                setDataListaBase(respuestaBackend);
-                setdataLista(aplicarFiltrosCombinados(respuestaBackend));
+            if (!Array.isArray(respuestaBackend)) {
+                return toast.error("La respuesta de reservas no tiene un formato válido.");
             }
+            setDataListaBase(respuestaBackend);
+            setdataLista(aplicarFiltrosCombinados(respuestaBackend));
         } catch (err) {
             console.log(err);
             return toast.error(err.message);
@@ -591,8 +636,13 @@ export default function AgendaCitas() {
     }, [isLoaded, idProfesionalAgendaAsignada]);
 
     useEffect(() => {
-        if (!Array.isArray(dataListaBase) || dataListaBase.length === 0) {
-            setdataLista(dataListaBase);
+        if (!Array.isArray(dataListaBase)) {
+            setdataLista([]);
+            toast.error("No se pudieron cargar las reservas: formato de datos no válido.");
+            return;
+        }
+        if (dataListaBase.length === 0) {
+            setdataLista([]);
             return;
         }
         setdataLista(aplicarFiltrosCombinados(dataListaBase));
@@ -706,6 +756,56 @@ export default function AgendaCitas() {
         }
     }
 
+
+    const [comentarioEdicion, setComentarioEdicion] = useState('');
+    const [idReservacionEdicion, setIdReservacionEdicion] = useState('');
+
+    async function editarComentario(comentario,idReservacion ) {
+        try {
+            if (comentario === '' || comentario === null || comentario === undefined) {
+                return toast.error("El comentario no puede estar vacío.");
+            }
+            if(idReservacion === null || idReservacion === undefined || idReservacion === '') {
+                return toast.error("Debe seleccionar una reservación valida para proceder con la edición de un comentario.");
+            }
+
+            const res = await fetch(`${API}/reservaPacientes/editarComentario`, {
+                method: 'POST',
+                headers: {
+                    "Accept": "application/json",
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    comentario : comentario,
+                    id_reserva: idReservacion
+                })
+            });
+
+            if (!res.ok) {
+                return toast.error("Error al editar el comentario.");
+            }else {
+
+                const data = await res.json();
+
+                if (data.message === true) {
+                    await listarTablaCitas();
+                    setComentarioPopupAbierto(false);
+                    setComentarioReserva("");
+                    setIdReservacionEdicion("");
+                    return toast.success("Comentario editado correctamente");
+
+
+                } else {
+
+                    toast.error("Error al editar el comentario. Intente mas tarde");
+                }
+            }
+
+        } catch (error) {
+            toast.error("Error al editar el comentario.");
+        }
+    }
+
     function exportarAExcel() {
         if (!dataLista || dataLista.length === 0) {
             return toast.error("No hay datos para exportar.");
@@ -755,7 +855,7 @@ export default function AgendaCitas() {
                     style={estiloBoton || obtenerEstiloBotonEstado(data.estadoReserva)}
                     disabled={actualizandoReservaId === data.id_reserva}
                 >
-                    <span className="truncate text-[11px] font-bold uppercase tracking-wide leading-none">
+                    <span title={textoBoton || data.estadoReserva || "Reservada"} className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide leading-none">
                         {actualizandoReservaId === data.id_reserva ? "Cargando..." : textoBoton || data.estadoReserva || "Reservada"}
                     </span>
                     <svg xmlns="http://www.w3.org/2000/svg" className={`h-3 w-3 shrink-0 opacity-60 transition-transform duration-200 ${menuEstadoAbiertoId === data.id_reserva ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -865,6 +965,17 @@ export default function AgendaCitas() {
         if (estado === "finalizado") acc.finalizadas += 1;
         return acc;
     }, {confirmadas: 0, anuladas: 0, asiste: 0, finalizadas: 0});
+
+
+
+    async function actualizarComentarioReserva(id_reserva, nuevoComentario) {
+        try {
+            
+
+        }catch (error) {
+            return toast.error(`Error de Servidor. Contacte a soporte`);
+        }
+    }
 
     return (
         <div className="min-h-screen bg-[#FAFAFB] flex flex-col">
@@ -1165,23 +1276,33 @@ export default function AgendaCitas() {
 
                         {/* Vista desktop: tabla */}
                         <div className="hidden overflow-visible [&_[data-slot=table-container]]:overflow-visible xl:block">
-                            <Table className="min-w-[800px]">
+                            <Table className="w-full table-fixed">
+                                <colgroup>
+                                    <col className="w-[12%]" />
+                                    <col className={canSeeFichasClinicas ? "w-[20%]" : "w-[21%]"} />
+                                    <col className={canSeeFichasClinicas ? "w-[16%]" : "w-[17%]"} />
+                                    <col className={canSeeFichasClinicas ? "w-[16%]" : "w-[17%]"} />
+                                    <col className={canSeeFichasClinicas ? "w-[14%]" : "w-[16%]"} />
+                                    <col className={canSeeFichasClinicas ? "w-[14%]" : "w-[17%]"} />
+                                    {canSeeFichasClinicas && <col className="w-[12%]" />}
+                                </colgroup>
                                 <TableHeader>
                                     <TableRow className="bg-slate-50/50 hover:bg-slate-50/50 border-b border-slate-100">
-                                        <TableHead className="w-[120px] text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5 pl-8">Horario</TableHead>
+                                        <TableHead className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5 pl-8">Horario</TableHead>
                                         <TableHead className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5">Identidad Paciente</TableHead>
-                                        <TableHead className="w-[260px] text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5">Profesional</TableHead>
+                                        <TableHead className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5">Profesional</TableHead>
+                                        <TableHead className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5">Comentario</TableHead>
                                         <TableHead className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5">Motivo</TableHead>
                                         <TableHead className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5">Control de Estado</TableHead>
                                         {canSeeFichasClinicas && (
-                                            <TableHead className="w-[100px] text-center text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5 pr-8">Ficha</TableHead>
+                                            <TableHead className="text-center text-[10px] font-bold text-slate-400 uppercase tracking-widest py-5 pr-8">Ficha</TableHead>
                                         )}
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {dataLista.length === 0 ? (
                                         <TableRow>
-                                            <TableCell colSpan={canSeeFichasClinicas ? 6 : 5} className="py-32 text-center">
+                                            <TableCell colSpan={canSeeFichasClinicas ? 7 : 6} className="py-32 text-center">
                                                 <div className="h-16 w-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4">
                                                     <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                                                 </div>
@@ -1191,37 +1312,59 @@ export default function AgendaCitas() {
                                     ) : (
                                         dataLista.map((reserva) => (
                                             <TableRow key={reserva.id_reserva} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors group">
-                                                <TableCell className="py-6 pl-8">
-                                                    <div className="flex flex-col">
-                                                        <span className="text-[13px] font-bold text-slate-900">{formatearHoraDashboard(reserva.horaInicio)} hrs</span>
-                                                        <span className="text-[11px] text-slate-400 font-medium mt-1">{formatearFechaDashboard(reserva.fechaInicio)}</span>
+                                                <TableCell className="overflow-hidden py-6 pl-8">
+                                                    <div className="flex min-w-0 flex-col">
+                                                        <span title={`${formatearHoraDashboard(reserva.horaInicio)} hrs`} className="text-[13px] font-bold text-slate-900">{formatearHoraDashboard(reserva.horaInicio)} hrs</span>
+                                                        <span title={formatearFechaDashboard(reserva.fechaInicio)} className="mt-1 text-[11px] text-slate-400 font-medium">{formatearFechaDashboard(reserva.fechaInicio)}</span>
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="py-6">
-                                                    <div className="flex flex-col">
-                                                        <span className="text-[13px] font-bold text-slate-800">{reserva.nombrePaciente} {reserva.apellidoPaciente}</span>
-                                                        <span className="text-[11px] text-slate-400 font-medium mt-0.5">{formatearRutVisible(reserva.rut)}</span>
+                                                <TableCell className="overflow-hidden py-6">
+                                                    <div className="flex min-w-0 flex-col">
+                                                        <span title={`${reserva.nombrePaciente} ${reserva.apellidoPaciente}`} className="block truncate text-[13px] font-bold text-slate-800">{reserva.nombrePaciente} {reserva.apellidoPaciente}</span>
+                                                        <span title={formatearRutVisible(reserva.rut)} className="mt-0.5 block truncate text-[11px] text-slate-400 font-medium">{formatearRutVisible(reserva.rut)}</span>
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="w-[260px] py-6">
-                                                    <span className="block max-w-[260px] truncate text-[13px] font-semibold text-slate-600">{obtenerNombreProfesionalReserva(reserva)}</span>
+
+                                                <TableCell className="overflow-hidden py-6">
+                                                    <span title={obtenerNombreProfesionalReserva(reserva)} className="block truncate text-[13px] font-semibold text-slate-600">{obtenerNombreProfesionalReserva(reserva)}</span>
                                                 </TableCell>
-                                                <TableCell className="py-6">
-                                                    <div className="flex flex-col max-w-[180px]">
-                                                        <span className="text-[13px] font-semibold text-slate-700 truncate">{reserva.motivo_reserva}</span>
+
+
+                                                <TableCell className="overflow-hidden py-6">
+                                                    <span title={comentarioReserva} className="block truncate text-[13px] font-semibold text-slate-600">{reserva.comentario}</span>
+                                                </TableCell>
+
+                                                <TableCell className="overflow-hidden py-6">
+                                                    <div className="flex min-w-0 flex-col">
+                                                        <span title={reserva.motivo_reserva || ""} className="block truncate text-[13px] font-semibold text-slate-700">{reserva.motivo_reserva}</span>
                                                         {canSeeReservationAmounts ? (
-                                                            <span className="text-[13px] font-bold text-[#6E56CF] mt-0.5">${reserva.monto_reserva}</span>
+                                                            <span title={`$${reserva.monto_reserva}`} className="mt-0.5 block truncate text-[13px] font-bold text-[#6E56CF]">${reserva.monto_reserva}</span>
                                                         ) : null}
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="py-6 overflow-visible">
-                                                    {renderMenuAccionesReserva(reserva)}
+                                                    {renderMenuAccionesReserva(reserva, {claseBoton: "h-9 w-full max-w-[172px] px-3"})}
                                                 </TableCell>
                                                 {canSeeFichasClinicas && (
                                                     <TableCell className="py-6 pr-8 text-center">
-                                                        {renderBotonFichaReserva(reserva, {
-                                                            esAnclaTour: reserva.id_reserva === idReservaAnclaTour,
-                                                        })}
+                                                        <div className="flex items-center justify-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setIdReservacionEdicion(reserva.id_reserva);
+                                                                    setComentarioEdicion(reserva.comentario || "");
+                                                                    setComentarioPopupAbierto(true);
+                                                                }}
+                                                                title="Editar comentario"
+                                                                aria-label="Editar comentario"
+                                                                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition-all hover:border-violet-300 hover:bg-violet-50 hover:text-[#6E56CF]"
+                                                            >
+                                                                <Pencil className="h-4 w-4" aria-hidden="true" />
+                                                            </button>
+                                                            {renderBotonFichaReserva(reserva, {
+                                                                esAnclaTour: reserva.id_reserva === idReservaAnclaTour,
+                                                            })}
+                                                        </div>
                                                     </TableCell>
                                                 )}
                                             </TableRow>
@@ -1231,6 +1374,58 @@ export default function AgendaCitas() {
                             </Table>
                         </div>
                     </div>
+                    {comentarioPopupAbierto && (
+                        <div
+                            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/40 p-4"
+                            onClick={() => {
+                                setComentarioPopupAbierto(false);
+                            }}
+                        >
+                            <section
+                                role="dialog"
+                                aria-modal="true"
+                                aria-labelledby="editar-comentario-titulo"
+                                className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+                                onClick={(evento) => evento.stopPropagation()}
+                            >
+                                <div className="mb-4 flex items-center justify-between gap-4">
+                                    <h2 id="editar-comentario-titulo" className="text-lg font-bold text-slate-900">Editar comentario</h2>
+                                    <button
+                                        type="button"
+                                        onClick={() => setComentarioPopupAbierto(false)}
+                                        aria-label="Cerrar ventana"
+                                        className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                                    >
+                                        <span aria-hidden="true">×</span>
+                                    </button>
+                                </div>
+                                <label htmlFor="comentario-reserva" className="mb-2 block text-sm font-medium text-slate-700">Comentario</label>
+                                <textarea
+                                    id="comentario-reserva"
+                                    value={comentarioEdicion}
+                                    onChange={(evento) => setComentarioEdicion(evento.target.value)}
+                                    rows={2}
+                                    className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#6E56CF] focus:ring-2 focus:ring-violet-100"
+                                />
+                                <div className="mt-5 flex justify-end gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setComentarioPopupAbierto(false)}
+                                        className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                                    >
+                                        Cerrar sin guardar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => editarComentario(comentarioEdicion,idReservacionEdicion,)}
+                                        className="rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-green-700"
+                                    >
+                                        Guardar cambios
+                                    </button>
+                                </div>
+                            </section>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
